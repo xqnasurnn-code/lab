@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Байгалийн чийг</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 12px; }
+  h1 { font-size: 22px; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; min-width: 900px; }
+  th, td { border: 1px solid #999; padding: 4px; text-align: center; }
+  input { width: 70px; padding: 6px; font-size: 15px; }
+  input.lab { width: 90px; }
+  button { padding: 10px 14px; margin: 8px 4px 8px 0; font-size: 16px; }
+  tr.bad { background: #ffd6d6; }
+  .avg { font-weight: bold; }
+</style>
+</head>
+<body>
+<style>
+  .menu { margin-bottom: 12px; }
+  .menu a { display: inline-block; padding: 10px 14px; margin-right: 6px; background: #1565c0; color: white; text-decoration: none; border-radius: 6px; }
+</style>
+<div class="menu">
+  <a href="index.html">Чийг</a>
+  <a href="shigshuur.html">Шигшүүр</a>
+</div>
+<h1>Байгалийн чийг</h1>
+<p>w = (m1 − m2) / (m2 − mc) × 100%. Дундаж = (w₁ + w₂) / 2</p>
+<p>Зөвшөөрөгдөх зөрүү, %: <input type="number" id="tol" value="1" step="any"></p>
+
+<div class="wrap">
+<table>
+  <thead>
+    <tr>
+      <th rowspan="2">Лабын №</th>
+      <th colspan="4">1-р хэмжилт</th>
+      <th colspan="4">2-р хэмжилт</th>
+      <th rowspan="2">Дундаж w, %</th>
+      <th rowspan="2">Зөрүү</th>
+    </tr>
+    <tr>
+      <th>mc</th><th>m1</th><th>m2</th><th>w₁, %</th>
+      <th>mc</th><th>m1</th><th>m2</th><th>w₂, %</th>
+    </tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+</div>
+
+<button onclick="addRow()">+ Дээж нэмэх</button>
+<button onclick="delRow()">Сүүлийн мөрийг устгах</button>
+<button onclick="calc()">Бодох</button>
+<button onclick="exportCSV()">Excel рүү татах</button>
+
+<script>
+function addRow() {
+  var tb = document.getElementById("rows");
+  var tr = tb.insertRow();
+  tr.innerHTML =
+    "<td><input class='lab' type='text'></td>" +
+    "<td><input type='number' step='any' class='mc1'></td>" +
+    "<td><input type='number' step='any' class='a1'></td>" +
+    "<td><input type='number' step='any' class='b1'></td>" +
+    "<td class='w1'>-</td>" +
+    "<td><input type='number' step='any' class='mc2'></td>" +
+    "<td><input type='number' step='any' class='a2'></td>" +
+    "<td><input type='number' step='any' class='b2'></td>" +
+    "<td class='w2'>-</td>" +
+    "<td class='avg'>-</td>" +
+    "<td class='diff'>-</td>";
+}
+
+function delRow() {
+  var tb = document.getElementById("rows");
+  if (tb.rows.length > 0) tb.deleteRow(tb.rows.length - 1);
+}
+
+function moist(r, mcCls, aCls, bCls) {
+  var mc = parseFloat(r.querySelector("." + mcCls).value);
+  var m1 = parseFloat(r.querySelector("." + aCls).value);
+  var m2 = parseFloat(r.querySelector("." + bCls).value);
+  if (isNaN(mc) || isNaN(m1) || isNaN(m2) || m2 <= mc) return null;
+  return (m1 - m2) / (m2 - mc) * 100;
+}
+
+function calc() {
+  var tol = parseFloat(document.getElementById("tol").value);
+  var tb = document.getElementById("rows");
+  for (var i = 0; i < tb.rows.length; i++) {
+    var r = tb.rows[i];
+    var w1 = moist(r, "mc1", "a1", "b1");
+    var w2 = moist(r, "mc2", "a2", "b2");
+    r.querySelector(".w1").textContent = w1 === null ? "-" : w1.toFixed(2);
+    r.querySelector(".w2").textContent = w2 === null ? "-" : w2.toFixed(2);
+    var avg = r.querySelector(".avg");
+    var diff = r.querySelector(".diff");
+    r.classList.remove("bad");
+    if (w1 !== null && w2 !== null) {
+      avg.textContent = ((w1 + w2) / 2).toFixed(2);
+      var d = Math.abs(w1 - w2);
+      diff.textContent = d.toFixed(2);
+      if (!isNaN(tol) && d > tol) r.classList.add("bad");
+    } else {
+      avg.textContent = "-";
+      diff.textContent = "-";
+    }
+  }
+}
+
+function exportCSV() {
+  calc();
+  var S = ",";
+  var tb = document.getElementById("rows");
+  var lines = [["Лабын №","mc1","m1_1","m2_1","w1 (%)","mc2","m1_2","m2_2","w2 (%)","Дундаж w (%)","Зөрүү"].join(S)];
+  for (var i = 0; i < tb.rows.length; i++) {
+    var r = tb.rows[i];
+    var v = function (c) { return r.querySelector("." + c).value; };
+    var t = function (c) { return r.querySelector("." + c).textContent; };
+    var empty = (v("lab") === "" && t("avg") === "-" && t("w1") === "-" && t("w2") === "-");
+    if (empty) continue;
+    lines.push([v("lab"), v("mc1"), v("a1"), v("b1"), t("w1"),
+                v("mc2"), v("a2"), v("b2"), t("w2"), t("avg"), t("diff")].join(S));
+  }
+  var text = "\uFEFF" + lines.join("\r\n");
+  var blob = new Blob([text], { type: "text/csv;charset=utf-8;" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "chiig.csv";
+  a.click();
+}
+
+for (var k = 0; k < 10; k++) addRow();
+</script>
+</body>
+</html>

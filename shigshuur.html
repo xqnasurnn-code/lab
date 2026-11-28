@@ -1,0 +1,335 @@
+
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шигшүүрийн шинжилгээ</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; margin: 12px; }
+  h1 { font-size: 22px; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #999; padding: 3px; text-align: center; }
+  input { width: 62px; padding: 5px; font-size: 14px; }
+  input.lab { width: 80px; }
+  input.gi { background: #eef5ff; }
+  button { padding: 10px 14px; margin: 8px 4px 8px 0; font-size: 16px; }
+  tbody.samp { border-top: 3px solid #333; }
+  .lbl { text-align: left; font-size: 13px; min-width: 130px; }
+  .gp { color: #1565c0; font-weight: bold; }
+  .menu { margin-bottom: 12px; }
+  .menu a { display: inline-block; padding: 10px 14px; margin-right: 6px; background: #1565c0; color: white; text-decoration: none; border-radius: 6px; }
+  .box { max-width: 900px; }
+</style>
+</head>
+<body>
+<div class="menu">
+  <a href="index.html">Чийг</a>
+  <a href="shigshuur.html">Шигшүүр</a>
+</div>
+
+<h1>Шигшүүрийн шинжилгээ</h1>
+
+<p>Шигшүүрийн иж бүрдэл:
+  <select id="preset" onchange="setPreset()" style="padding:6px; font-size:15px;">
+    <option value="astm">ASTM</option>
+    <option value="mns" selected>MNS</option>
+    <option value="custom">Өөрийн</option>
+  </select>
+  (сонгоход хүснэгт шинэчлэгдэнэ)
+</p>
+<p>Хайрга / элс хил d1, мм: <input type="number" step="any" id="g">
+   &nbsp; Элс / тоос хил d2, мм: <input type="number" step="any" id="s"></p>
+
+<button onclick="addCol()">+ Шигшүүр нэмэх</button>
+<button onclick="delCol()">- Шигшүүр хасах</button>
+
+<div class="wrap">
+<table id="tbl">
+  <thead><tr id="headrow"></tr></thead>
+</table>
+</div>
+
+<button onclick="addSample()">+ Дээж нэмэх</button>
+<button onclick="delSample()">Сүүлийн дээжийг устгах</button>
+<button onclick="calc()">Бодох</button>
+<button onclick="exportXlsx()">Excel рүү татах</button>
+<p>Хэсгүүдийн жинг шууд бичиж болно (цэнхэр нүд). Хоосон бол савтай жин - савны жингээр бодогдоно (бүдэг тоо).
+Хувь = хэсгийн жин / M x 100. Бичээгүй шигшүүрийг тооцохгүй.</p>
+
+<div class="box"><canvas id="chart" height="320"></canvas></div>
+
+<script>
+var chart = null;
+var results = [];
+var colors = ["blue","red","green","orange","purple","brown","teal","magenta","black","gray"];
+var labels = ["Савны жин, г", "Ул хөрстэй савны жин, г", "Хэсгүүдийн жин, г", "Хэсгүүдийн агуулга, %"];
+
+var presets = {
+  astm: { d: [75, 50, 37.5, 25, 19, 9.5, 4.75, 2, 0.85, 0.425, 0.25, 0.15, 0.075], g: 4.75, s: 0.075 },
+  mns:  { d: [10, 5, 2, 1, 0.5, 0.25, 0.1], g: 2, s: 0.1 },
+  custom: { d: ["","","",""], g: 2, s: 0.075 }
+};
+
+function cellInner(i) {
+  if (i === 0) return "<input type='number' step='any' class='c'>";
+  if (i === 1) return "<input type='number' step='any' class='t'>";
+  if (i === 2) return "<input type='number' step='any' class='gi'>";
+  return "<span class='gp'>-</span>";
+}
+
+function buildHead() {
+  document.getElementById("headrow").innerHTML =
+    "<th>Лабын №</th><th>M (g0), г</th><th>Хэсгүүдийн агуулга</th>" +
+    "<th class='thp'>Хайрга, %</th><th>Элс, %</th><th>Тоос+шавар, %</th>";
+}
+
+function addCol(val) {
+  if (val === undefined || typeof val === "object") val = "";
+  var head = document.getElementById("headrow");
+  var th = document.createElement("th");
+  th.className = "thd";
+  th.innerHTML = "<input type='number' step='any' class='sd' value='" + val + "'>";
+  head.insertBefore(th, head.querySelector(".thp"));
+  var bodies = document.querySelectorAll("tbody.samp");
+  for (var b = 0; b < bodies.length; b++) {
+    for (var i = 0; i < 4; i++) {
+      var tr = bodies[b].rows[i];
+      var td = document.createElement("td");
+      td.className = "tdm";
+      td.innerHTML = cellInner(i);
+      tr.insertBefore(td, tr.querySelector(".rg"));
+    }
+  }
+}
+
+function delCol() {
+  var head = document.getElementById("headrow");
+  var ths = head.querySelectorAll(".thd");
+  if (ths.length === 0) return;
+  head.removeChild(ths[ths.length - 1]);
+  var bodies = document.querySelectorAll("tbody.samp");
+  for (var b = 0; b < bodies.length; b++) {
+    for (var i = 0; i < 4; i++) {
+      var tr = bodies[b].rows[i];
+      var tds = tr.querySelectorAll(".tdm");
+      tr.removeChild(tds[tds.length - 1]);
+    }
+  }
+}
+
+function addSample() {
+  var n = document.querySelectorAll(".sd").length;
+  var tb = document.createElement("tbody");
+  tb.className = "samp";
+  for (var i = 0; i < 4; i++) {
+    var tr = tb.insertRow();
+    var h = "";
+    if (i === 0) h += "<td rowspan='4'><input class='lab' type='text'></td><td rowspan='4'><input type='number' step='any' class='M'></td>";
+    h += "<td class='lbl'>" + labels[i] + "</td>";
+    for (var j = 0; j < n; j++) h += "<td class='tdm'>" + cellInner(i) + "</td>";
+    if (i === 0) h += "<td rowspan='4' class='rg'>-</td><td rowspan='4' class='rs'>-</td><td rowspan='4' class='rf'>-</td>";
+    tr.innerHTML = h;
+  }
+  document.getElementById("tbl").appendChild(tb);
+}
+
+function delSample() {
+  var bodies = document.querySelectorAll("tbody.samp");
+  if (bodies.length > 0) bodies[bodies.length - 1].remove();
+}
+
+function setPreset() {
+  var p = presets[document.getElementById("preset").value];
+  document.getElementById("g").value = p.g;
+  document.getElementById("s").value = p.s;
+  buildHead();
+  var bodies = document.querySelectorAll("tbody.samp");
+  for (var b = 0; b < bodies.length; b++) bodies[b].remove();
+  for (var k = 0; k < p.d.length; k++) addCol(p.d[k]);
+  for (var q = 0; q < 3; q++) addSample();
+}
+
+function rnd(x) { return Math.round(x * 1000) / 1000; }
+
+function getMass(cEl, tEl, gEl) {
+  var gv = parseFloat(gEl.value);
+  if (!isNaN(gv)) return rnd(gv);
+  var tv = parseFloat(tEl.value);
+  if (!isNaN(tv)) {
+    var cv = parseFloat(cEl.value);
+    if (isNaN(cv)) cv = 0;
+    return rnd(tv - cv);
+  }
+  return null;
+}
+
+function calc() {
+  var diam = [];
+  var sds = document.querySelectorAll(".sd");
+  for (var i = 0; i < sds.length; i++) diam.push(parseFloat(sds[i].value));
+  var g = parseFloat(document.getElementById("g").value);
+  var s = parseFloat(document.getElementById("s").value);
+  var bodies = document.querySelectorAll("tbody.samp");
+  var datasets = [];
+  results = [];
+
+  for (var b = 0; b < bodies.length; b++) {
+    var tb = bodies[b];
+    var rows = tb.rows;
+    var cs = rows[0].querySelectorAll(".tdm .c");
+    var ts = rows[1].querySelectorAll(".tdm .t");
+    var gi = rows[2].querySelectorAll(".tdm .gi");
+    var gp = rows[3].querySelectorAll(".tdm .gp");
+    var rg = rows[0].querySelector(".rg"), rs = rows[0].querySelector(".rs"),
+        rf = rows[0].querySelector(".rf");
+    var lab = tb.querySelector(".lab").value || ("Дээж " + (b + 1));
+
+    var masses = [], sum = 0;
+    for (var j = 0; j < diam.length; j++) {
+      var m = null;
+      if (!isNaN(diam[j])) m = getMass(cs[j], ts[j], gi[j]);
+      if (m !== null) sum += m;
+      masses.push(m);
+    }
+
+    var M = parseFloat(tb.querySelector(".M").value);
+    var Mgiven = !(isNaN(M) || M <= 0);
+    if (!Mgiven) M = sum;
+    if (!(M > 0)) {
+      for (var z = 0; z < gi.length; z++) { gi[z].placeholder = ""; gp[z].textContent = "-"; }
+      rg.textContent = rs.textContent = rf.textContent = "-";
+      continue;
+    }
+
+    var cum = 0, grav = 0, sand = 0, fine = 0, pts = [], rowOut = [lab, Mgiven ? M : ""];
+    for (var j2 = 0; j2 < diam.length; j2++) {
+      var mm = masses[j2];
+      if (mm === null) {
+        gi[j2].placeholder = ""; gp[j2].textContent = "-";
+        rowOut.push("", "");
+        continue;
+      }
+      var a = mm / M * 100;
+      cum += a;
+      gi[j2].placeholder = mm.toFixed(1);
+      gp[j2].textContent = a.toFixed(2);
+      pts.push({ x: diam[j2], y: 100 - cum });
+      if (diam[j2] >= g) grav += a;
+      else if (diam[j2] >= s) sand += a;
+      else fine += a;
+      rowOut.push(mm, +a.toFixed(2));
+    }
+
+    rg.textContent = grav.toFixed(2);
+    rs.textContent = sand.toFixed(2);
+    rf.textContent = fine.toFixed(2);
+    rowOut.push(+grav.toFixed(2), +sand.toFixed(2), +fine.toFixed(2));
+    results.push(rowOut);
+
+    pts.sort(function (p, q) { return q.x - p.x; });
+    var col = colors[b % colors.length];
+    datasets.push({ label: lab, data: pts, showLine: true, borderColor: col, backgroundColor: col });
+  }
+
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById("chart"), {
+    type: "scatter",
+    data: { datasets: datasets },
+    options: {
+      scales: {
+        x: { type: "logarithmic", reverse: true, title: { display: true, text: "Ширхэгийн диаметр, мм" } },
+        y: { min: 0, max: 100, title: { display: true, text: "Нэвтрэлт, %" } }
+      }
+    }
+  });
+}
+
+function exportXlsx() {
+  calc();
+  var sds = document.querySelectorAll(".sd");
+  var head = ["Лабын №", "M, г"];
+  for (var i = 0; i < sds.length; i++) {
+    var d = sds[i].value;
+    head.push(d + " мм, г", d + " мм, %");
+  }
+  head.push("Хайрга, %", "Элс, %", "Тоос+шавар, %");
+  var ws = XLSX.utils.aoa_to_sheet([head].concat(results));
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Шигшүүр");
+  XLSX.writeFile(wb, "shigshuur.xlsx");
+}
+
+var KEY = "shigshuur_data_v1";
+
+function saveState() {
+  var st = {
+    preset: document.getElementById("preset").value,
+    g: document.getElementById("g").value,
+    s: document.getElementById("s").value,
+    d: [], samples: []
+  };
+  var sds = document.querySelectorAll(".sd");
+  for (var i = 0; i < sds.length; i++) st.d.push(sds[i].value);
+  var bodies = document.querySelectorAll("tbody.samp");
+  for (var b = 0; b < bodies.length; b++) {
+    var r = bodies[b].rows;
+    var vals = function (row, sel) {
+      var out = [], els = row.querySelectorAll(sel);
+      for (var k = 0; k < els.length; k++) out.push(els[k].value);
+      return out;
+    };
+    st.samples.push({
+      lab: bodies[b].querySelector(".lab").value,
+      M: bodies[b].querySelector(".M").value,
+      c: vals(r[0], ".tdm .c"),
+      t: vals(r[1], ".tdm .t"),
+      gi: vals(r[2], ".tdm .gi")
+    });
+  }
+  try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
+}
+
+function loadState() {
+  var raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { return false; }
+  if (!raw) return false;
+  try {
+    var st = JSON.parse(raw);
+    document.getElementById("preset").value = st.preset;
+    document.getElementById("g").value = st.g;
+    document.getElementById("s").value = st.s;
+    buildHead();
+    var old = document.querySelectorAll("tbody.samp");
+    for (var o = 0; o < old.length; o++) old[o].remove();
+    for (var k = 0; k < st.d.length; k++) addCol(st.d[k]);
+    for (var q = 0; q < st.samples.length; q++) addSample();
+    var bodies = document.querySelectorAll("tbody.samp");
+    for (var b = 0; b < bodies.length; b++) {
+      var sm = st.samples[b], r = bodies[b].rows;
+      bodies[b].querySelector(".lab").value = sm.lab;
+      bodies[b].querySelector(".M").value = sm.M;
+      var put = function (row, sel, arr) {
+        var els = row.querySelectorAll(sel);
+        for (var z = 0; z < els.length; z++) els[z].value = arr[z] || "";
+      };
+      put(r[0], ".tdm .c", sm.c);
+      put(r[1], ".tdm .t", sm.t);
+      put(r[2], ".tdm .gi", sm.gi);
+    }
+    calc();
+    return true;
+  } catch (e) { return false; }
+}
+
+document.addEventListener("input", saveState);
+document.addEventListener("change", saveState);
+document.addEventListener("click", function () { setTimeout(saveState, 0); });
+
+if (!loadState()) setPreset();
+</script>
+</body>
+</html>
