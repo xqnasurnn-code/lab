@@ -331,6 +331,60 @@ document.addEventListener("click", function () { setTimeout(saveState, 0); });
 
 if (!loadState()) setPreset();
 </script>
+  <script>
+(function () {
+  var KEY = "chiig";
+  var cls = ["lab", "mc1", "a1", "b1", "mc2", "a2", "b2"];
+  var timer = null, loaded = false;
+
+  function collect() {
+    var out = [], rows = document.getElementById("rows").rows;
+    for (var i = 0; i < rows.length; i++) {
+      var o = {};
+      for (var j = 0; j < cls.length; j++) {
+        o[cls[j]] = rows[i].querySelector("." + cls[j]).value;
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function fill(data) {
+    var tb = document.getElementById("rows");
+    while (tb.rows.length < data.length) addRow();
+    for (var i = 0; i < data.length; i++) {
+      for (var j = 0; j < cls.length; j++) {
+        tb.rows[i].querySelector("." + cls[j]).value = data[i][cls[j]] || "";
+      }
+    }
+    calc();
+  }
+
+  function saveSoon() {
+    if (!loaded || !window.cloud || !window.cloud.user) return;
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      window.cloud.save(KEY, collect());
+    }, 800);
+  }
+
+  document.addEventListener("input", saveSoon);
+  document.addEventListener("click", function (e) {
+    if (e.target.tagName === "BUTTON") saveSoon();
+  });
+
+  window.addEventListener("cloud-auth", async function (ev) {
+    loaded = false;
+    if (ev.detail) {
+      try {
+        var d = await window.cloud.load(KEY);
+        if (d && d.length) fill(d);
+      } catch (e) { console.log(e); }
+      loaded = true;
+    }
+  });
+})();
+</script>
 <script type="module" src="auth.js"></script>
 </body>
 </html>
